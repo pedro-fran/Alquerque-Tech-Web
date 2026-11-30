@@ -1,9 +1,11 @@
 /* Connects the page to the game. The human is player 1, the computer player 2. */
-//comment
+
 const HUMAN = 1;
 const COMPUTER = 2;
 const LEVEL_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
-const SERVER = "http://twserver.alunos.dcc.fc.up.pt:8008";
+const SERVER = "http://twserver.alunos.dcc.fc.up.pt"; //eduroam
+//const SERVER = "http://twserver.alunos.dcc.fc.up.pt:8008";
+const GROUP = 34; //this is our group number
 
 async function request(command, data) {
     const response = await fetch(SERVER + "/" + command, {
@@ -30,6 +32,9 @@ class App {
         this.rankings = {};
         this.nick = null;
         this.password = null;
+        this.online = false;// tracks wether you are in an online game
+        this.gameID = null; //holds the gameID that join returns
+        this.events = null; //holds the eventsource for connection for update
 
         this.$("btn-start").addEventListener("click", () => this.startGame());
         this.$("btn-pass").addEventListener("click", () => this.pass());
@@ -44,6 +49,7 @@ class App {
         this.$("cfg-size").addEventListener("change", () => {
             if (!this.isPlaying()) this.preview();
         });
+        this.$("btn-draw").addEventListener("click", () => this.offerDraw()); //send draw request to server when but is clicked
 
         this.preview();
         this.updateCommands();
@@ -77,7 +83,14 @@ class App {
         return this.isPlaying() && this.game.currentPlayer === HUMAN;
     }
 
+    
     startGame() {
+        //first determine if game is against andother player
+        if ( this.$("cfg-opponent").value === "player") {
+            this.joinOnline();
+            return;
+        }
+        //if not then play against AI
         clearTimeout(this.aiTimer);
         const cfg = this.config();
         this.game = new Alquerque(cfg.size, cfg.first);
@@ -152,6 +165,12 @@ class App {
     }
 
     resign() {
+        //if online send to server leave
+        if(this.online){
+            this.leaveOnline();
+            return;
+        }
+
         if (!this.isPlaying()) return;
         clearTimeout(this.aiTimer);
         this.game.resign(HUMAN);
@@ -169,6 +188,13 @@ class App {
     }
 
     onPointClick(r, c) {
+
+        //if game is online position needs to be sent to server
+        if(this.online){
+            this.sendPosition(r, c);
+            return;
+        }
+
         if (!this.game) {
             this.message("Press “Start game” to begin.");
             return;
@@ -287,24 +313,71 @@ class App {
         }
     }
 
+    // ONLINE
+
+    async joinOnline(){
+
+
+    }
+
+    sendPosition(r, c){
+
+    }
+
+    async leaveOnline(){
+
+    }
+
+    async offerDraw(){
+
+    }
+
+
+
+
     // ---------- identification ----------
 
-    login(e) {
-        e.preventDefault();
-        const user = this.$("login-user").value.trim();
-        if (!user) return;
-        this.$("login-form").hidden = true;
-        this.$("user-info").hidden = false;
-        this.$("user-name").textContent = user;
-        this.$("name-human").textContent = user;
+    IncorrectLogin(text){
+        this.message(text, "warn");
     }
 
-    logout() {
-        this.$("login-form").reset();
-        this.$("login-form").hidden = false;
-        this.$("user-info").hidden = true;
-        this.$("name-human").textContent = "Player";
+    async login(e) {
+    e.preventDefault();
+    const username = this.$("login-user").value.trim();
+    const password = this.$("login-pass").value;
+
+    if (!username) {
+        this.IncorrectLogin("Username is required.");
+        return;
     }
+    if (!password) {
+        this.IncorrectLogin("Password is required.");
+        return;
+    }
+
+    try {
+        await request("register", { nick: username, password: password });
+    } catch (err) {
+        this.IncorrectLogin(err.message);
+        return;
+    }
+
+    this.username = username;
+    this.password = password;
+    this.$("login-form").hidden = true;
+    this.$("user-info").hidden = false;
+    this.$("user-name").textContent = username;
+    this.$("name-human").textContent = username;
+}
+
+logout() {
+    this.username = null;
+    this.password = null;
+    this.$("login-form").reset();
+    this.$("login-form").hidden = false;
+    this.$("user-info").hidden = true;
+    this.$("name-human").textContent = "Player";
+}
 }
 
 window.addEventListener("DOMContentLoaded", () => new App());

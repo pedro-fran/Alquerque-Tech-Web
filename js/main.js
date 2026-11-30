@@ -3,7 +3,9 @@
 const HUMAN = 1;
 const COMPUTER = 2;
 const LEVEL_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
-const SERVER = "http://twserver.alunos.dcc.fc.up.pt:8008";
+const SERVER = "http://twserver.alunos.dcc.fc.up.pt"; //eduroam
+//const SERVER = "http://twserver.alunos.dcc.fc.up.pt:8008";
+const GROUP = 34; //this is our group number
 
 async function request(command, data) {
     const response = await fetch(SERVER + "/" + command, {
@@ -30,6 +32,9 @@ class App {
         this.rankings = {};
         this.nick = null;
         this.password = null;
+        this.online = false;// tracks wether you are in an online game
+        this.gameID = null; //holds the gameID that join returns
+        this.events = null; //holds the eventsource for connection for update
 
         this.$("btn-start").addEventListener("click", () => this.startGame());
         this.$("btn-pass").addEventListener("click", () => this.pass());
@@ -44,6 +49,7 @@ class App {
         this.$("cfg-size").addEventListener("change", () => {
             if (!this.isPlaying()) this.preview();
         });
+        this.$("btn-draw").addEventListener("click", () => this.offerDraw()); //send draw request to server when but is clicked
 
         this.preview();
         this.updateCommands();
@@ -77,7 +83,14 @@ class App {
         return this.isPlaying() && this.game.currentPlayer === HUMAN;
     }
 
+    
     startGame() {
+        //first determine if game is against andother player
+        if ( this.$("cfg-opponent").value === "player") {
+            this.joinOnline();
+            return;
+        }
+        //if not then play against AI
         clearTimeout(this.aiTimer);
         const cfg = this.config();
         this.game = new Alquerque(cfg.size, cfg.first);
@@ -152,6 +165,12 @@ class App {
     }
 
     resign() {
+        //if online send to server leave
+        if(this.online){
+            this.leaveOnline();
+            return;
+        }
+
         if (!this.isPlaying()) return;
         clearTimeout(this.aiTimer);
         this.game.resign(HUMAN);
@@ -169,6 +188,13 @@ class App {
     }
 
     onPointClick(r, c) {
+
+        //if game is online position needs to be sent to server
+        if(this.online){
+            this.sendPosition(r, c);
+            return;
+        }
+
         if (!this.game) {
             this.message("Press “Start game” to begin.");
             return;
@@ -287,34 +313,59 @@ class App {
         }
     }
 
+    // ONLINE
+
+    async joinOnline(){
+
+
+    }
+
+    sendPosition(r, c){
+
+    }
+
+    async leaveOnline(){
+
+    }
+
+    async offerDraw(){
+
+    }
+
+
+
+
     // ---------- identification ----------
 
-    login(e) {
-    e.preventDefault();//prevents default form submit - the page does not reload
-    const username = document.getElementById("login-user").value.trim();
-    const password = document.getElementById("login-pass").value;
+    IncorrectLogin(text){
+        this.message(text, "warn");
+    }
 
-    if (!username || !password) return;//either space cannot be empty
+    async login(e) {
+    e.preventDefault();
+    const username = this.$("login-user").value.trim();
+    const password = this.$("login-pass").value;
 
-    const users = JSON.parse(localStorage.getItem("users") || "{}");
-    //persists across page refreshes??
-
-
-    if (users[username] && users[username] !== password) {
-        alert("Username already taken by someone else.");
+    if (!username) {
+        this.IncorrectLogin("Username is required.");
+        return;
+    }
+    if (!password) {
+        this.IncorrectLogin("Password is required.");
         return;
     }
 
-    // Register or confirm
-    users[username] = password;
-    localStorage.setItem("users", JSON.stringify(users));//saves the object back to JSON string
+    try {
+        await request("register", { nick: username, password: password });
+    } catch (err) {
+        this.IncorrectLogin(err.message);
+        return;
+    }
 
     this.username = username;
     this.password = password;
-
     this.$("login-form").hidden = true;
     this.$("user-info").hidden = false;
-    //sets the username
     this.$("user-name").textContent = username;
     this.$("name-human").textContent = username;
 }

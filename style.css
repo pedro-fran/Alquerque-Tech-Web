@@ -310,3 +310,7 @@ dialog form {
 #rankings th {
     background-color: var(--background);
 }
+
+#message.required{
+    font-weight: bold;
+}

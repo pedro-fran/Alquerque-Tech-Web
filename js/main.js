@@ -91,6 +91,7 @@ class App {
             this.joinOnline();
             return;
         }
+        this.$("opponent-name").textContent = "Computer";
         //if not then play against AI
         clearTimeout(this.aiTimer);
         const cfg = this.config();
@@ -335,20 +336,36 @@ class App {
             return;
         }
 
+        this.$("opponent-name").textContent = "Waiting...";
+
         //connected to an online game
         //wait for an opponent
         this.online = true;
         this.message("Waiting for an opponent.");
         this.updateCommands();
         
-        //open event stream
+        //open event stream - update
         const url = SERVER + "/update?nick=" + encodeURIComponent(this.nick) + "&game=" + encodeURIComponent(this.gameID);
         this.events = new EventSource(url);
 
         this.events.onmessage = e => {
             const data = JSON.parse(e.data);
+            if(data.players) {
+                const blue = Object.keys(data.players).find(n => data.players[n] === "Blue");
+                const red = Object.keys(data.players).find(n => data.players[n] ==="Red");
+                this.$("name-human").textContent = blue;
+                this.$("opponent-name").textContent = red;
+            }
             //console.log(data);
             this.onUpdate(data);
+        };
+
+        this.events.onerror = () => {
+            this.message("Connection to the server failed.", "warn");
+            this.events.close();
+            this.events = null;
+            this.online = false;
+            this.updateCommands();
         };
     }
 
@@ -357,6 +374,24 @@ class App {
     if (data.error) {
         this.message(data.error, "warn");
         return;
+    }
+
+    if (data.players){
+        this.myColor = data.players[this.nick];
+    }
+    if(data.turn){
+        this.turn = data.turn;
+    }
+    if(data.pieces){
+        this.size = data.pieces.length;
+        const board = data.pieces.map(row => row.map(p => p === "Blue" ? 1 : (p === "Red" ? 2 : 0)));
+        if(this.board.size !== this.size){
+            this.board.build(this.size);
+        }
+        this.board.render(board);
+
+        this.$("count-human").textContent = board.flat().filter(v => v ===1).length;
+        this.$("count-computer").textContent = board.flat().filter(v => v === 2).length;
     }
 
     if (data.winner !== undefined) {
@@ -378,10 +413,25 @@ class App {
     if (data.turn) {
         this.message(data.turn === this.nick ? "Your turn." : "Opponent's turn.");
     }
+
 }
 
-    sendPosition(r, c){
+    //notify funcion 
+    async sendPosition(r, c){
+        if (!this.gameID){
+            return;
+        }
+        if (this.turn !== this.nick){
+            this.message("Opponents turn.", "warn");
+            return;
+        }
+        const position = {row: r, column: c};
 
+        try{
+            await request("notify", {nick: this.nick, password: this.password, game: this.gameID, position});
+        } catch (err) {
+            this.message(err.message, "warn");
+        }
     }
 
     async leaveOnline(){
@@ -415,7 +465,9 @@ class App {
         }
     }
 
-
+    async loadOnlineRanking() {
+        
+    }
 
 
     // ---------- identification ----------

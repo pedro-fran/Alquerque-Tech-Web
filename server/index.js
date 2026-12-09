@@ -1,7 +1,10 @@
-const http = require("http");
-const url = require("url");
+const http    = require("http");
+const url     = require("url");
+const path    = require("path");
+const fs      = require("fs");
+const crypto  = require("crypto");
+const conf    = require("./conf");
 const storage = require("./storage");
-const crypto = require("crypto");
 const ranking = require("./ranking");
 
 const PORT = 8134;
@@ -21,18 +24,18 @@ const headers = {
         'Connection': 'keep-alive'
     }
 };
+
+// dados de utilizadores e ranking
 const users = storage.load("users.json", {});
-console.log(users);
 const rankings = storage.load("rankings.json", {});
 
+// http server
 http.createServer(function (request, response) {
-    const preq = url.parse(request.url,true);
-    const pathname = preq.pathname;
-    let answer = {};
+    const pathname = url.parse(request.url).pathname;
 
     switch(request.method) {
     case 'GET':
-        sendAnswer(response, doGet(pathname,request,response));
+        doGetRequest(request, response);
         break;
     case 'POST':
         let body = '';
@@ -61,10 +64,51 @@ http.createServer(function (request, response) {
     
 }).listen(PORT, () => console.log("Listening on port " + PORT));
 
+// JSON response
 function sendAnswer(response, answer) {
-    if (answer.status === undefined) answer.status = 200;
-    response.writeHead(answer.status || 200, headers.plain);
+    if (answer.status === undefined)
+        answer.status = 200;
+    response.writeHead(answer.status, headers.plain);
     response.end(JSON.stringify(answer.body || {}));
+}
+
+// POST request handler
+function doPost(pathname, data) {
+ let answer = {};
+
+ switch(pathname) {
+  case '/register':
+    answer = register(data);
+    break;
+  case '/ranking':
+    answer = ranking.ranking(data, rankings);
+    break;
+  default:
+    answer.status = 404;
+    answer.body = { error: "Unknown request" };
+    break;
+  }
+ return answer;
+}
+
+function register(data) {
+    if (!isValidString(data.nick))
+        return { status: 400, body: { error: "nick is required" } };         
+    if(!isValidString(data.password)) {
+        return { status: 400, body: { error: "password is required" } };
+    }
+
+    const hash = hashPassword(data.password);
+
+    if (users[data.nick] === undefined) {
+        users[data.nick] = hash;
+        storage.save("users.json", users);
+        return { body: {} };
+    } 
+    if (users[data.nick] === hash) 
+        return { body: {} };
+
+    return { status: 401, body: { error: "User registered with a different password"} };
 }
 
 function isValidString(value) {
@@ -75,53 +119,65 @@ function hashPassword(password) {
     return crypto.createHash('md5').update(password).digest('hex');
 }
 
-function doGet(pathname,request,response) {
- let answer = {};
+// GET request handler
+function doGetRequest(request,response) {
+    let pathname = getPathname(request);
 
- switch(pathname) {
-   // case '/update':
-   default:
-     answer.status = 404;
-     answer.body = { error: "Unknown request" };
-   break;
- }
- return answer;
-}
-
-function doPost(pathname, data) {
- let answer = {};
-
- switch(pathname) {
-  case '/register':
-    if (!isValidString(data.nick)) {
-        answer.status = 400;
-        answer.body = { error: "nick is required" };
-    } else if (!isValidString(data.password)) {
-        answer.status = 400;
-        answer.body = { error: "password is required" };
-    } else {
-        const hash = hashPassword(data.password);
-        if (users[data.nick] === undefined) {
-            users[data.nick] = hash;
-            storage.save("users.json", users);
-            answer.body = {};
-        } else if (users[data.nick] === hash) {
-            answer.body = {};
-        } else {
-            answer.status = 401;
-            answer.body = { error: "nick already exists with a different password" };
-        }
+    if (pathname === null) {
+        response.writeHead(403);
+        response.end();
+        return;
     }
-   break;
-  case '/ranking':
-    answer = ranking.ranking(data, rankings);
-    break;
-  default:
-    answer.status = 404;
-    answer.body = { error: "Unknown request" };
-    break;
-  }
-
- return answer;
+    if (pathname.endsWith('/'))
+            pathname += conf.defaultIndex;
+    
+    doGetPathname(pathname, response);
 }
 
+function getPathname(request) {
+    const purl = url.parse(request.url);
+    let pathname = path.normalize(conf.documentRoot + purl.pathname);
+
+    if (!pathname.startsWith(conf.documentRoot))
+        pathname = null;
+
+    return pathname
+}
+
+function doGetPathname(pathname, response) {
+        console.log("pathname:", pathname);
+    const mediaType = getMediaType(pathname);
+
+    if (mediaType === undefined) {
+        response.writeHead(404);   // Not Found
+        response.end();
+        return;
+    }
+    const encoding = isText(mediaType) ? "utf8" : null;
+
+    fs.readFile(pathname, encoding, (err, data) => {
+        if (err) {
+            response.writeHead(404);   // Not Found
+            response.end();
+        } else {
+            response.writeHead(200, { 'Content-Type': mediaType });
+            response.end(data);
+        }
+    });
+}
+
+function getMediaType(pathname) {
+    const pos = pathname.lastIndexOf('.');
+    let mediaType;
+
+    if (pos !== -1)
+        mediaType = conf.mediaTypes[pathname.substring(pos + 1)];
+    return mediaType;
+}
+
+function isText(mediaType) {
+    if(mediaType.startsWith('image'))
+      return false;
+    else
+      return true;
+}

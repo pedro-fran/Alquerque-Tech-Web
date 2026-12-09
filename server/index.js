@@ -26,22 +26,44 @@ http.createServer(function (request, response) {
 
     switch(request.method) {
     case 'GET':
-        answer = doGet(pathname,request,response);
+        sendAnswer(response, doGet(pathname,request,response));
         break;
     case 'POST':
-        answer = doPost(pathname);
+        let body = '';
+        request.on('data', chunk => body += chunk);
+        request.on('end', () => {
+            let data;
+            try {
+                if (body) { 
+                    data = JSON.parse(body);
+                } else { 
+                    data = {}; 
+                }   
+            } catch (err) {
+                sendAnswer(response, { status: 400, body: { error: 'Invalid JSON' } });    
+                return;
+            }
+            sendAnswer(response, doPost(pathname,data));
+        });
         break;
     case 'OPTIONS':
-        answer.status = 204;
+        sendAnswer(response, { status: 204 });
         break;
     default:
-        answer.status = 404;
+        sendAnswer(response, { status: 404, body: { error: "Unknown request" } });
     }
-    if(answer.status === undefined)
-        answer.status = 200;
-    response.writeHead(answer.status, headers.plain);
-    response.end(JSON.stringify(answer.body || {}));
+    
 }).listen(PORT, () => console.log("Listening on port " + PORT));
+
+function sendAnswer(response, answer) {
+    if (answer.status === undefined) answer.status = 200;
+    response.writeHead(answer.status || 200, headers.plain);
+    response.end(JSON.stringify(answer.body || {}));
+}
+
+function isValidString(value) {
+    return typeof value === 'string' && value.length > 0;
+}
 
 function doGet(pathname,request,response) {
  let answer = {};
@@ -56,12 +78,20 @@ function doGet(pathname,request,response) {
  return answer;
 }
 
-function doPost(pathname) {
+function doPost(pathname, data) {
  let answer = {};
 
  switch(pathname) {
   case '/register':
-    answer.body = {};
+    if (!isValidString(data.nick)) {
+        answer.status = 400;
+        answer.body = { error: "nick is required" };
+    } else if (!isValidString(data.password)) {
+        answer.status = 400;
+        answer.body = { error: "password is required" };
+    } else {
+        answer.body = {};
+    }
    break;
   case '/ranking':
     answer.body = {};

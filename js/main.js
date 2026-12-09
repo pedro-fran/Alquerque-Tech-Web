@@ -30,6 +30,7 @@ class App {
         this.path = [];
         this.lastMove = null;
         this.rankings = {};
+
         this.nick = null;
         this.password = null;
         this.online = false;// tracks wether you are in an online game
@@ -90,6 +91,7 @@ class App {
             this.joinOnline();
             return;
         }
+        this.$("opponent-name").textContent = "Computer";
         //if not then play against AI
         clearTimeout(this.aiTimer);
         const cfg = this.config();
@@ -284,7 +286,8 @@ class App {
         const humanTurn = this.isHumanTurn();
         const mustPass = humanTurn && this.game.getLegalMoves().length === 0;
         this.$("btn-pass").disabled = !mustPass;
-        this.$("btn-resign").disabled = !playing;
+        this.$("btn-resign").disabled = !playing && !this.online;
+        this.$("btn-draw").disabled = !this.online;
         this.$("btn-start").textContent = playing ? "Restart" : "Start game";
         for (const id of ["cfg-size", "cfg-opponent", "cfg-first", "cfg-level"]) this.$(id).disabled = playing;
     }
@@ -314,39 +317,171 @@ class App {
     }
 
     // ONLINE
-
     async joinOnline(){
+        //check whos logged in
+        if(!this.nick){
+            this.message("Log in first to play against another player.", "required");
+            return;
+        }
 
+        if(this.online){
+            return;
+        }
 
+        try {
+            const result = await request ( "join", { group: GROUP, nick: this.nick, password: this.password});
+            this.gameID = result.game;
+        } catch (err){
+            this.message("Could not join a game: " + err.message, "warn");
+            return;
+        }
+
+        this.$("opponent-name").textContent = "Waiting...";
+
+        //connected to an online game
+        //wait for an opponent
+        this.online = true;
+        this.message("Waiting for an opponent.");
+        this.updateCommands();
+        
+        //open event stream - update
+        const url = SERVER + "/update?nick=" + encodeURIComponent(this.nick) + "&game=" + encodeURIComponent(this.gameID);
+        this.events = new EventSource(url);
+
+        this.events.onmessage = e => {
+            const data = JSON.parse(e.data);
+            if(data.players) {
+                const blue = Object.keys(data.players).find(n => data.players[n] === "Blue");
+                const red = Object.keys(data.players).find(n => data.players[n] ==="Red");
+                this.$("name-human").textContent = blue;
+                this.$("opponent-name").textContent = red;
+            }
+            //console.log(data);
+            this.onUpdate(data);
+        };
+
+        this.events.onerror = () => {
+            this.message("Connection to the server failed.", "warn");
+            this.events.close();
+            this.events = null;
+            this.online = false;
+            this.updateCommands();
+        };
     }
 
-    sendPosition(r, c){
+    onUpdate(data) {
+    console.log("update:", data);
+    if (data.error) {
+        this.message(data.error, "warn");
+        return;
+    }
 
+    if (data.players){
+        this.myColor = data.players[this.nick];
+    }
+    if(data.turn){
+        this.turn = data.turn;
+    }
+    if(data.pieces){
+        this.size = data.pieces.length;
+        const board = data.pieces.map(row => row.map(p => p === "Blue" ? 1 : (p === "Red" ? 2 : 0)));
+        if(this.board.size !== this.size){
+            this.board.build(this.size);
+        }
+        this.board.render(board);
+
+        this.$("count-human").textContent = board.flat().filter(v => v ===1).length;
+        this.$("count-computer").textContent = board.flat().filter(v => v === 2).length;
+    }
+
+    if (data.winner !== undefined) {
+        this.message(data.winner ? "Game over: " + data.winner + " won." : "Game over: draw.");
+        this.events.close();
+        this.online = false;
+        return;
+    }
+
+    if (data.acceptedDraw && data.acceptedDraw.length > 0){ //list is not empty, no player that proposed in the list
+        if(data.acceptedDraw.includes(this.nick)){
+            this.message("You proposed a draw.");
+        } else {
+            this.message("Your opponent proposed a draw. To accept click draw.");
+        }
+        return;
+    }
+
+    if (data.turn) {
+        this.message(data.turn === this.nick ? "Your turn." : "Opponent's turn.");
+    }
+
+}
+
+    //notify funcion 
+    async sendPosition(r, c){
+        if (!this.gameID){
+            return;
+        }
+        if (this.turn !== this.nick){
+            this.message("Opponents turn.", "warn");
+            return;
+        }
+        const position = {row: r, column: c};
+
+        try{
+            await request("notify", {nick: this.nick, password: this.password, game: this.gameID, position});
+        } catch (err) {
+            this.message(err.message, "warn");
+        }
     }
 
     async leaveOnline(){
+        try{
+            await request("leave", {nick: this.nick, password: this.password, game: this.gameID});
+        } catch (err){
+            this.message("Could not leave the game: " + err.message, "warn");
+        }
+
+        if(this.events){
+            this.events.close();
+            this.events = null;
+        }
+        this.online = false;
+        this.gameID = null;
+        this.message("You left the game.");
+        this.updateCommands();
 
     }
 
     async offerDraw(){
-
+        console.log("draw clicked", this.online, this.gameID);
+        if(!this.online || !this.gameID){
+            return;
+        }
+        try {
+            await request("draw", {nick: this.nick, password: this.password, game: this.gameID});
+            if (this.online) this.message("Draw was proposed.");
+        } catch (err) {
+            this.message("Draw was not possible: " + err.message, "warn");
+        }
     }
 
-
+    async loadOnlineRanking() {
+        
+    }
 
 
     // ---------- identification ----------
 
     IncorrectLogin(text){
-        this.message(text, "warn");
+        this.message(text, "required");
     }
 
     async login(e) {
     e.preventDefault();
-    const username = this.$("login-user").value.trim();
+    const nick = this.$("login-user").value.trim();
     const password = this.$("login-pass").value;
 
-    if (!username) {
+    if (!nick) {
         this.IncorrectLogin("Username is required.");
         return;
     }
@@ -356,22 +491,24 @@ class App {
     }
 
     try {
-        await request("register", { nick: username, password: password });
+        await request("register", { nick: nick, password: password });
+        this.message("Login successful.");
     } catch (err) {
         this.IncorrectLogin(err.message);
         return;
     }
 
-    this.username = username;
+    this.nick = nick;
+    this.$("name-human").textContent = nick;
     this.password = password;
     this.$("login-form").hidden = true;
     this.$("user-info").hidden = false;
-    this.$("user-name").textContent = username;
-    this.$("name-human").textContent = username;
+    this.$("user-name").textContent = nick;
+    this.$("name-human").textContent = nick;
 }
 
 logout() {
-    this.username = null;
+    this.nick = null;
     this.password = null;
     this.$("login-form").reset();
     this.$("login-form").hidden = false;

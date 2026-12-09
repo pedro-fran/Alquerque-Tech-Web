@@ -15,9 +15,9 @@
         <section id="identification">
             <form id="login-form">
                 <label for="login-user">Username</label>
-                <input id="login-user" name="user" type="text" placeholder="Username" required>
+                <input id="login-user" name="user" type="text" placeholder="Username">
                 <label for="login-pass">Password</label>
-                <input id="login-pass" name="password" type="password" placeholder="Password" required>
+                <input id="login-pass" name="password" type="password" placeholder="Password">
                 <button type="submit" class="btn">Log in</button>
             </form>
             <div id="user-info" hidden>
@@ -41,13 +41,13 @@
                 <label for="cfg-opponent">Opponent</label>
                 <select id="cfg-opponent">
                     <option value="computer" selected>Computer</option>
-                    <option value="player" disabled>Another player (2nd delivery)</option>
+                    <option value="player">Another player</option>
                 </select>
 
                 <label for="cfg-first">First to play</label>
                 <select id="cfg-first">
                     <option value="human" selected>Me (blue)</option>
-                    <option value="computer">Computer (red)</option>
+                    <option value="computer">Other player (red)</option>
                 </select>
 
                 <label for="cfg-level">AI level</label>
@@ -74,7 +74,7 @@
 
             <div id="score">
                 <span class="tag player1"><span id="name-human">Player</span>: <strong id="count-human">0</strong></span>
-                <span class="tag player2">Computer: <strong id="count-computer">0</strong></span>
+                <span class="tag player2"><span id="opponent-name">Computer</span>: <strong id="count-computer">0</strong></span>
             </div>
 
             <div id="board" class="board"></div>
@@ -104,6 +104,8 @@
 
     <dialog id="rankings">
         <h2>Rankings</h2>
+
+        <h3>Games against computer</h3>
         <table>
             <thead>
                 <tr>
@@ -116,6 +118,21 @@
             </thead>
             <tbody id="rankings-body"></tbody>
         </table>
+
+        <h3>Online games</h3>
+        <table>
+             <thead>
+                <tr>
+                    <th>Board</th>
+                    <th>Level</th>
+                    <th>Wins</th>
+                    <th>Losses</th>
+                    <th>Draws</th>
+                </tr>
+            </thead>
+            <tbody id="online-rankings-body"></tbody>
+        </table>
+
         <form method="dialog">
             <button class="btn">Close</button>
         </form>

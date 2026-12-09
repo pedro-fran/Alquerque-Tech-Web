@@ -1,5 +1,6 @@
 const http = require("http");
 const url = require("url");
+const storage = require("./storage");
 
 const PORT = 8134;
 
@@ -18,6 +19,8 @@ const headers = {
         'Connection': 'keep-alive'
     }
 };
+const users = storage.load("users.json", {});
+console.log(users);
 
 http.createServer(function (request, response) {
     const preq = url.parse(request.url,true);

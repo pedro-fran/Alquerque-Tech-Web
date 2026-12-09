@@ -1,6 +1,8 @@
 const http = require("http");
 const url = require("url");
 const storage = require("./storage");
+const crypto = require("crypto");
+const ranking = require("./ranking");
 
 const PORT = 8134;
 
@@ -21,6 +23,7 @@ const headers = {
 };
 const users = storage.load("users.json", {});
 console.log(users);
+const rankings = storage.load("rankings.json", {});
 
 http.createServer(function (request, response) {
     const preq = url.parse(request.url,true);
@@ -68,6 +71,10 @@ function isValidString(value) {
     return typeof value === 'string' && value.length > 0;
 }
 
+function hashPassword(password) {
+    return crypto.createHash('md5').update(password).digest('hex');
+}
+
 function doGet(pathname,request,response) {
  let answer = {};
 
@@ -93,11 +100,21 @@ function doPost(pathname, data) {
         answer.status = 400;
         answer.body = { error: "password is required" };
     } else {
-        answer.body = {};
+        const hash = hashPassword(data.password);
+        if (users[data.nick] === undefined) {
+            users[data.nick] = hash;
+            storage.save("users.json", users);
+            answer.body = {};
+        } else if (users[data.nick] === hash) {
+            answer.body = {};
+        } else {
+            answer.status = 401;
+            answer.body = { error: "nick already exists with a different password" };
+        }
     }
    break;
   case '/ranking':
-    answer.body = {};
+    answer = ranking.ranking(data, rankings);
     break;
   default:
     answer.status = 404;

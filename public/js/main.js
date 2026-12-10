@@ -3,8 +3,8 @@
 const HUMAN = 1;
 const COMPUTER = 2;
 const LEVEL_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
-const SERVER = ".";                                       // our server
-// const SERVER = "http://twserver.alunos.dcc.fc.up.pt:8008";  // professor's server (to test the game)
+const SERVER = "http://twserver.alunos.dcc.fc.up.pt"; //eduroam
+//const SERVER = "http://twserver.alunos.dcc.fc.up.pt:8008";
 const GROUP = 34; //this is our group number
 
 async function request(command, data) {
@@ -12,8 +12,19 @@ async function request(command, data) {
         method: "POST",
         body: JSON.stringify(data)
     });
-    const result = await response.json();
-    if (result.error) throw new Error(result.error);
+    //read body as plain text
+    const text = await response.text();
+
+    let result = {};
+    try {
+        //turn test into object
+        result = JSON.parse(text);
+    } catch{
+        //if not JSON then the object is kept empty
+    }
+
+    if (result.error) throw new Error(result.error);//server message
+    if (!response.ok) throw new Error(response.status + " " + response.statusText);
     return result;
 }
 
@@ -41,8 +52,9 @@ class App {
         this.$("btn-pass").addEventListener("click", () => this.pass());
         this.$("btn-resign").addEventListener("click", () => this.resign());
         this.$("btn-instructions").addEventListener("click", () => this.$("instructions").showModal());
-        this.$("btn-rankings").addEventListener("click", () => {
+        this.$("btn-rankings").addEventListener("click", async () => {
             this.renderRankings();
+            await this.loadOnlineRanking();
             this.$("rankings").showModal();
         });
         this.$("login-form").addEventListener("submit", e => this.login(e));
@@ -341,6 +353,7 @@ class App {
         //connected to an online game
         //wait for an opponent
         this.online = true;
+        this.turn = null;
         this.message("Waiting for an opponent.");
         this.updateCommands();
         
@@ -349,18 +362,27 @@ class App {
         this.events = new EventSource(url);
 
         this.events.onmessage = e => {
-            const data = JSON.parse(e.data);
-            if(data.players) {
-                const blue = Object.keys(data.players).find(n => data.players[n] === "Blue");
-                const red = Object.keys(data.players).find(n => data.players[n] ==="Red");
-                this.$("name-human").textContent = blue;
-                this.$("opponent-name").textContent = red;
+            let data;
+            try {
+                data = JSON.parse(e.data);
+            } catch{
+                return;
             }
-            //console.log(data);
+
+            if(data.players) {
+                const other = Object.keys(data.players).find(n => n !== this.nick);
+                this.$("name-human").textContent = this.nick;
+                if(other){
+                    this.$("opponent-name").textContent = other;
+                }
+            }
             this.onUpdate(data);
         };
 
         this.events.onerror = () => {
+            //retry
+            if (!this.events || this.events.readyState !== EventSource.CLOSED) return;
+
             this.message("Connection to the server failed.", "warn");
             this.events.close();
             this.events = null;
@@ -384,7 +406,7 @@ class App {
     }
     if(data.pieces){
         this.size = data.pieces.length;
-        const board = data.pieces.map(row => row.map(p => p === "Blue" ? 1 : (p === "Red" ? 2 : 0)));
+        const board = data.pieces.map(row => row.map(p => p === this.myColor ? 1 : (p ? 2 : 0)));
         if(this.board.size !== this.size){
             this.board.build(this.size);
         }
@@ -396,8 +418,13 @@ class App {
 
     if (data.winner !== undefined) {
         this.message(data.winner ? "Game over: " + data.winner + " won." : "Game over: draw.");
-        this.events.close();
+        if(this.events){
+            this.events.close();
+            this.events = null;
+        }
         this.online = false;
+        this.gameID = null;
+        this.updateCommands();//start, dissable draw and resign
         return;
     }
 
@@ -439,16 +466,19 @@ class App {
             await request("leave", {nick: this.nick, password: this.password, game: this.gameID});
         } catch (err){
             this.message("Could not leave the game: " + err.message, "warn");
+            return;
         }
 
+        if(!this.turn){
         if(this.events){
             this.events.close();
             this.events = null;
         }
         this.online = false;
         this.gameID = null;
-        this.message("You left the game.");
+        this.message("You left the game while waiting.");
         this.updateCommands();
+        }
 
     }
 
@@ -466,6 +496,28 @@ class App {
     }
 
     async loadOnlineRanking() {
+        const body = this.$("online-rankings-body");
+        body.replaceChildren();
+        const addRow = cells => {
+            const tr = body.insertRow();
+            for(const v of cells){
+                tr.insertCell().textContent = v;
+            };
+            return tr;
+        }
+
+        try{
+            const result = await request("ranking", {group: GROUP});
+            const list = result.ranking || [];
+            if(list.length === 0){
+                addRow(["No online games yet."]).cells[0].colSpan = 5;
+            }
+            for( const p of list){
+                addRow([p.nick, "Online", p.victories, p.games - p.victories, ""]);
+            }
+        } catch(err) {
+            addRow(["Could not load ranking: " + err.message]).cells[0].colSpan = 5;
+        }
         
     }
 
@@ -505,16 +557,29 @@ class App {
     this.$("user-info").hidden = false;
     this.$("user-name").textContent = nick;
     this.$("name-human").textContent = nick;
-}
+    }
 
-logout() {
-    this.nick = null;
-    this.password = null;
-    this.$("login-form").reset();
-    this.$("login-form").hidden = false;
-    this.$("user-info").hidden = true;
-    this.$("name-human").textContent = "Player";
-}
+    async logout() {
+
+        if(this.online){
+            await this.leaveOnline();
+
+            if(this.events){
+            this.events.close();
+            this.events = null;
+            }
+            this.online = false;
+            this.gameID = null;
+            this.updateCommands();
+        }
+
+        this.nick = null;
+        this.password = null;
+        this.$("login-form").reset();
+        this.$("login-form").hidden = false;
+        this.$("user-info").hidden = true;
+        this.$("name-human").textContent = "Player";
+    }
 }
 
 window.addEventListener("DOMContentLoaded", () => new App());

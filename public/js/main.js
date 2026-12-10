@@ -62,6 +62,17 @@ class App {
         this.$("cfg-size").addEventListener("change", () => {
             if (!this.isPlaying()) this.preview();
         });
+
+        this.$("cfg-opponent").addEventListener("change", () => {
+            if (this.$("cfg-opponent").value === "player"){
+                this.$("cfg-size").value = "5";
+            }
+            this.updateCommands();
+            if(!this.isPlaying()){
+                this.preview();
+            }
+        });
+
         this.$("btn-draw").addEventListener("click", () => this.offerDraw()); //send draw request to server when but is clicked
 
         this.preview();
@@ -301,7 +312,8 @@ class App {
         this.$("btn-resign").disabled = !playing && !this.online;
         this.$("btn-draw").disabled = !this.online;
         this.$("btn-start").textContent = playing ? "Restart" : "Start game";
-        for (const id of ["cfg-size", "cfg-opponent", "cfg-first", "cfg-level"]) this.$(id).disabled = playing;
+        for (const id of ["cfg-opponent", "cfg-first", "cfg-level"]) this.$(id).disabled = playing || this.online;
+        this.$("cfg-size").disabled = playing || this.online || this.$("cfg-opponent"). value === "player";
     }
 
     message(text, kind = "") {
@@ -417,7 +429,15 @@ class App {
     }
 
     if (data.winner !== undefined) {
-        this.message(data.winner ? "Game over: " + data.winner + " won." : "Game over: draw.");
+        
+        if(data.winner){
+            this.message("Game over: " + data.winner + " won.");
+        } else if ( !this.turn) {
+            this.message("No game was played.");
+        } else {
+            this.message("Draw, game over.");
+        }
+
         if(this.events){
             this.events.close();
             this.events = null;
@@ -510,10 +530,10 @@ class App {
             const result = await request("ranking", {group: GROUP});
             const list = result.ranking || [];
             if(list.length === 0){
-                addRow(["No online games yet."]).cells[0].colSpan = 5;
+                addRow(["No online games yet."]).cells[0].colSpan = 3;
             }
             for( const p of list){
-                addRow([p.nick, "Online", p.victories, p.games - p.victories, ""]);
+                addRow([p.nick, p.games, p.victories]);
             }
         } catch(err) {
             addRow(["Could not load ranking: " + err.message]).cells[0].colSpan = 5;

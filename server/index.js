@@ -1,11 +1,12 @@
-const http    = require("http");
-const url     = require("url");
-const path    = require("path");
-const fs      = require("fs");
-const crypto  = require("crypto");
-const conf    = require("./conf");
+const http = require("http");
+const url = require("url");
+const path = require("path");
+const fs = require("fs");
+const crypto = require("crypto");
+const conf = require("./conf");
 const storage = require("./storage");
 const ranking = require("./ranking");
+const games = require("./games");
 
 const PORT = 8134;
 
@@ -13,11 +14,11 @@ const headers = {
     plain: {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-cache',
-        'Access-Control-Allow-Origin': '*' ,
+        'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type'
     },
-    sse: {    
+    sse: {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         'Access-Control-Allow-Origin': '*',
@@ -33,35 +34,35 @@ const rankings = storage.load("rankings.json", {});
 http.createServer(function (request, response) {
     const pathname = url.parse(request.url).pathname;
 
-    switch(request.method) {
-    case 'GET':
-        doGetRequest(request, response);
-        break;
-    case 'POST':
-        let body = '';
-        request.on('data', chunk => body += chunk);
-        request.on('end', () => {
-            let data;
-            try {
-                if (body) { 
-                    data = JSON.parse(body);
-                } else { 
-                    data = {}; 
-                }   
-            } catch (err) {
-                sendAnswer(response, { status: 400, body: { error: 'Invalid JSON' } });    
-                return;
-            }
-            sendAnswer(response, doPost(pathname,data));
-        });
-        break;
-    case 'OPTIONS':
-        sendAnswer(response, { status: 204 });
-        break;
-    default:
-        sendAnswer(response, { status: 404, body: { error: "Unknown request" } });
+    switch (request.method) {
+        case 'GET':
+            doGetRequest(request, response);
+            break;
+        case 'POST':
+            let body = '';
+            request.on('data', chunk => body += chunk);
+            request.on('end', () => {
+                let data;
+                try {
+                    if (body) {
+                        data = JSON.parse(body);
+                    } else {
+                        data = {};
+                    }
+                } catch (err) {
+                    sendAnswer(response, { status: 400, body: { error: 'Invalid JSON' } });
+                    return;
+                }
+                sendAnswer(response, doPost(pathname, data));
+            });
+            break;
+        case 'OPTIONS':
+            sendAnswer(response, { status: 204 });
+            break;
+        default:
+            sendAnswer(response, { status: 404, body: { error: "Unknown request" } });
     }
-    
+
 }).listen(PORT, () => console.log("Listening on port " + PORT));
 
 // JSON response
@@ -74,41 +75,57 @@ function sendAnswer(response, answer) {
 
 // POST request handler
 function doPost(pathname, data) {
- let answer = {};
+    let answer = {};
 
- switch(pathname) {
-  case '/register':
-    answer = register(data);
-    break;
-  case '/ranking':
-    answer = ranking.ranking(data, rankings);
-    break;
-  default:
-    answer.status = 404;
-    answer.body = { error: "Unknown request" };
-    break;
-  }
- return answer;
+    switch (pathname) {
+        case '/register':
+            answer = register(data);
+            break;
+        case '/ranking':
+            answer = ranking.ranking(data, rankings);
+            break;
+        case '/join':
+            answer = join(data);
+            break;
+        default:
+            answer.status = 404;
+            answer.body = { error: "Unknown request" };
+            break;
+    }
+    return answer;
 }
 
 function register(data) {
     if (!isValidString(data.nick))
-        return { status: 400, body: { error: "nick is required" } };         
-    if(!isValidString(data.password)) {
+        return { status: 400, body: { error: "nick is required" } };
+    if (!isValidString(data.password)) {
         return { status: 400, body: { error: "password is required" } };
     }
-
     const hash = hashPassword(data.password);
 
     if (users[data.nick] === undefined) {
         users[data.nick] = hash;
         storage.save("users.json", users);
         return { body: {} };
-    } 
-    if (users[data.nick] === hash) 
+    }
+    if (users[data.nick] === hash)
         return { body: {} };
 
-    return { status: 401, body: { error: "User registered with a different password"} };
+    return { status: 401, body: { error: "User registered with a different password" } };
+}
+
+function join(data) {
+    if (!Number.isInteger(data.group) || data.group <= 0)
+        return { status: 400, body: { error: "Invalid group" } };
+    if (!isValidString(data.nick))
+        return { status: 400, body: { error: "nick is required" } };
+    if (!isValidString(data.password))
+        return { status: 400, body: { error: "password is required" } };
+    if (users[data.nick] !== hashPassword(data.password))
+        return { status: 401, body: { error: "Invalid nick or password" } };
+
+    const id = games.join(data.group, data.nick);
+    return { body: { game: id } };
 }
 
 function isValidString(value) {
@@ -120,7 +137,7 @@ function hashPassword(password) {
 }
 
 // GET request handler
-function doGetRequest(request,response) {
+function doGetRequest(request, response) {
     let pathname = getPathname(request);
 
     if (pathname === null) {
@@ -129,8 +146,8 @@ function doGetRequest(request,response) {
         return;
     }
     if (pathname.endsWith('/'))
-            pathname += conf.defaultIndex;
-    
+        pathname += conf.defaultIndex;
+
     doGetPathname(pathname, response);
 }
 
@@ -145,7 +162,7 @@ function getPathname(request) {
 }
 
 function doGetPathname(pathname, response) {
-        console.log("pathname:", pathname);
+    console.log("pathname:", pathname);
     const mediaType = getMediaType(pathname);
 
     if (mediaType === undefined) {
@@ -176,8 +193,8 @@ function getMediaType(pathname) {
 }
 
 function isText(mediaType) {
-    if(mediaType.startsWith('image'))
-      return false;
+    if (mediaType.startsWith('image'))
+        return false;
     else
-      return true;
+        return true;
 }

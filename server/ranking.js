@@ -1,4 +1,4 @@
-function ranking(data, rankings) {
+module.exports.ranking = function(data, rankings) {
     if (!Number.isInteger(data.group) || data.group <= 0) {
         return { status: 400, body: { error: "Invalid group" } };
     }
@@ -13,19 +13,18 @@ function ranking(data, rankings) {
     return { body: { ranking: list } };
 }
 
+// not exported
 function garantirJogador(rankings, group, nick) {
     rankings[group] ||= {};
-    rankings[group][nick] ||= { games: 0, victories: 0 }; 
+    rankings[group][nick] ||= { games: 0, victories: 0 };
     return rankings[group][nick];
 }
 
-function aplicarResultado(rankings, group, winner, loser) {
+module.exports.aplicarResultado = function(rankings, group, winner, loser) {
     const w = garantirJogador(rankings, group, winner);
-    const l = garantirJogador(rankings, group, loser); 
+    const l = garantirJogador(rankings, group, loser);
 
     w.games++;
     l.games++;
     w.victories++;
 }
-
-module.exports = { ranking, aplicarResultado };

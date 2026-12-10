@@ -3,7 +3,7 @@
 const HUMAN = 1;
 const COMPUTER = 2;
 const LEVEL_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard" };
-const SERVER = "";                                       // our server
+const SERVER = ".";                                       // our server
 // const SERVER = "http://twserver.alunos.dcc.fc.up.pt:8008";  // professor's server (to test the game)
 const GROUP = 34; //this is our group number
 

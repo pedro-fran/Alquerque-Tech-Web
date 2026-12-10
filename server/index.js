@@ -7,6 +7,7 @@ const conf = require("./conf");
 const storage = require("./storage");
 const ranking = require("./ranking");
 const games = require("./games");
+const updater = require("./updater");
 
 const PORT = 8134;
 
@@ -36,7 +37,7 @@ http.createServer(function (request, response) {
 
     switch (request.method) {
         case 'GET':
-            doGetRequest(request, response);
+            doGet(pathname, request, response);
             break;
         case 'POST':
             let body = '';
@@ -137,6 +138,39 @@ function hashPassword(password) {
 }
 
 // GET request handler
+
+function doGet(pathname, request, response) {
+    switch (pathname) {
+        case '/update':
+            doUpdate(request, response);
+            break;
+        default:
+            doGetRequest(request, response);
+    }
+}
+
+function doUpdate(request, response) {
+    const query = url.parse(request.url, true).query;
+    const game = games.get(query.game);
+
+    if (game === undefined || !game.players.includes(query.nick)) {
+        sendAnswer(response, { status: 400, body: { error: "Invalid game reference" } });
+        return;
+    }
+
+    response.writeHead(200, headers.sse);
+    updater.remember(query.game, response);
+    request.on('close', () => updater.forget(query.game, response));
+
+    if (game.players.length === 2)
+        updater.update(query.game, {
+            pieces: game.pieces,
+            initial: game.initial,
+            turn: game.turn,
+            players: game.colors
+        });
+}
+
 function doGetRequest(request, response) {
     let pathname = getPathname(request);
 
@@ -162,7 +196,6 @@ function getPathname(request) {
 }
 
 function doGetPathname(pathname, response) {
-    console.log("pathname:", pathname);
     const mediaType = getMediaType(pathname);
 
     if (mediaType === undefined) {

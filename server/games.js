@@ -40,3 +40,11 @@ module.exports.join = function (group, nick) {
 module.exports.get = function (id) {
     return games[id];
 }
+
+module.exports.leave = function (id, nick) {
+    const game = games[id];
+    if (waiting[game.group] === id)
+        delete waiting[game.group];
+    delete games[id];
+        return true;
+}

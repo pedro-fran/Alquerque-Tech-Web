@@ -17,7 +17,8 @@ function initialBoard() {
 module.exports.join = function (group, nick) {
     const id = waiting[group];
 
-    if (id !== undefined && games[id].players[0] !== nick) {
+    // someone waiting and it's a different player - start game
+    if (id !== undefined && games[id].players[0] !== nick) { 
         const game = games[id];
         game.players.push(nick);
         game.initial = game.players[0];
@@ -28,9 +29,11 @@ module.exports.join = function (group, nick) {
         return id;
     }
 
-    if (id !== undefined)
+    // player waiting is the same person
+    if (id !== undefined) 
         return id;
 
+    // nobody waiting - create new game
     const newId = crypto.createHash('md5').update(nick + group + Date.now()).digest('hex');
     games[newId] = { group: group, players: [nick] };
     waiting[group] = newId;

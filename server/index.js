@@ -32,9 +32,10 @@ const users = storage.load("users.json", {});
 const rankings = storage.load("rankings.json", {});
 
 // http server
-http.createServer(function (request, response) {
-    const pathname = url.parse(request.url).pathname;
-
+http.createServer(function (request, response) {      
+    const pathname = url.parse(request.url).pathname; 
+    // fica só /... e decide o request
+        
     switch (request.method) {
         case 'GET':
             doGet(pathname, request, response);
@@ -88,6 +89,9 @@ function doPost(pathname, data) {
         case '/join':
             answer = join(data);
             break;
+        case '/leave':
+            answer = leave(data);
+            break;
         default:
             answer.status = 404;
             answer.body = { error: "Unknown request" };
@@ -125,8 +129,40 @@ function join(data) {
     if (users[data.nick] !== hashPassword(data.password))
         return { status: 401, body: { error: "Invalid nick or password" } };
 
-    const id = games.join(data.group, data.nick);
+    const id = games.join(data.group, data.nick); // games.id
     return { body: { game: id } };
+}
+
+function leave(data) {
+    if (!isValidString(data.nick))
+        return { status: 400, body: { error: "nick is required" } };
+    if (!isValidString(data.password))
+        return { status: 400, body: { error: "password is required" } };
+    if (!isValidString(data.game))
+        return { status: 400, body: { error: "game is required" } };
+    if (users[data.nick] !== hashPassword(data.password))
+        return { status: 401, body: { error: "Invalid nick or password" } };
+
+    const game = games.get(data.game);
+    if (game === undefined || !game.players.includes(data.nick))
+        return { status: 400, body: { error: "Invalid game reference" } };
+
+    if (game.players.length === 2) {
+        let winner;
+        if (game.players[0] === data.nick)
+            winner = game.players[1];
+        else
+            winner = game.players[0];
+
+        ranking.aplicarResultado(rankings, game.group, winner, data.nick);
+        storage.save("rankings.json", rankings);
+        updater.update(data.game, { winner: winner });
+    } else {
+        updater.update(data.game, { winner: null });
+    }
+
+    games.leave(data.game, data.nick);
+    return { body: {} };
 }
 
 function isValidString(value) {
@@ -151,7 +187,9 @@ function doGet(pathname, request, response) {
 
 function doUpdate(request, response) {
     const query = url.parse(request.url, true).query;
-    const game = games.get(query.game);
+    // → { game: "abc", nick: "ana" }  (an object)
+
+    const game = games.get(query.game); // games[id]
 
     if (game === undefined || !game.players.includes(query.nick)) {
         sendAnswer(response, { status: 400, body: { error: "Invalid game reference" } });
@@ -167,7 +205,8 @@ function doUpdate(request, response) {
             pieces: game.pieces,
             initial: game.initial,
             turn: game.turn,
-            players: game.colors
+            players: game.colors  
+        // send a property called players, with the content of game.colors
         });
 }
 
@@ -180,13 +219,15 @@ function doGetRequest(request, response) {
         return;
     }
     if (pathname.endsWith('/'))
-        pathname += conf.defaultIndex;
+        pathname += conf.defaultIndex; // index.html
 
     doGetPathname(pathname, response);
 }
 
 function getPathname(request) {
-    const purl = url.parse(request.url);
+    const purl = url.parse(request.url); // path url
+    
+    // /home/up202408785/alquerque/ + style.css
     let pathname = path.normalize(conf.documentRoot + purl.pathname);
 
     if (!pathname.startsWith(conf.documentRoot))
@@ -195,6 +236,7 @@ function getPathname(request) {
     return pathname
 }
 
+// reads the file and sends it to the browser.
 function doGetPathname(pathname, response) {
     const mediaType = getMediaType(pathname);
 
@@ -217,11 +259,12 @@ function doGetPathname(pathname, response) {
 }
 
 function getMediaType(pathname) {
-    const pos = pathname.lastIndexOf('.');
+    const pos = pathname.lastIndexOf('.'); // '.'css
     let mediaType;
 
     if (pos !== -1)
-        mediaType = conf.mediaTypes[pathname.substring(pos + 1)];
+        //          conf.mediaTypes["css"]
+        mediaType = conf.mediaTypes[pathname.substring(pos + 1)]; 
     return mediaType;
 }
 
